@@ -1,0 +1,21 @@
+# R session/runtime files
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+*.RDataTmp
+
+# Local package cache created by 00_install_packages.R
+09_R_library/
+
+# Generated analysis outputs.
+# Keep generated files ignored; retain 08_outputs/README.md as the output structure note.
+08_outputs/*
+!08_outputs/
+!08_outputs/README.md
+
+# Temporary report rendering files
+*.html
+*.log
+*.tmp
+*.bak

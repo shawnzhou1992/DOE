@@ -1,0 +1,22 @@
+﻿# R local libraries and generated outputs
+**/09_R_library/
+**/08_outputs/*
+
+# Keep output directory documentation
+!**/08_outputs/README.md
+
+# R session files
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+
+# Generated and temporary files
+*.html
+*.log
+*.tmp
+*.bak
+
+# Windows
+Thumbs.db
+Desktop.ini

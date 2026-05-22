@@ -1,0 +1,159 @@
+---
+title: "DOE 稳健性研究自动分析报告"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    df_print: paged
+  word_document:
+    toc: true
+params:
+  data: ""
+  response: "response"
+  analysis_dir: ""
+  prefix: "robustness_auto"
+  generated_at: ""
+  script_output: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+
+analysis_file <- function(suffix) file.path(params$analysis_dir, paste0(params$prefix, suffix))
+read_optional <- function(suffix) {
+  path <- analysis_file(suffix)
+  if (!file.exists(path)) return(NULL)
+  read.csv(path, check.names = FALSE)
+}
+show_table <- function(dat, caption) {
+  if (is.null(dat)) {
+    cat("未找到对应输出表格。")
+  } else {
+    knitr::kable(dat, caption = caption)
+  }
+}
+show_image <- function(suffix, caption) {
+  path <- analysis_file(suffix)
+  if (file.exists(path)) {
+    knitr::include_graphics(path)
+  } else {
+    cat(paste0("未找到图形文件：", basename(path)))
+  }
+}
+
+raw_data <- read.csv(params$data, check.names = FALSE)
+condition_summary <- read_optional("_condition_summary.csv")
+noise_summary <- read_optional("_noise_summary.csv")
+mean_anova <- read_optional("_mean_model_anova.csv")
+mean_coef <- read_optional("_mean_model_coefficients.csv")
+cv_coef <- read_optional("_cv_model_coefficients.csv")
+interpretation_path <- analysis_file("_interpretation.txt")
+interpretation_text <- if (file.exists(interpretation_path)) readLines(interpretation_path, warn = FALSE) else "未找到解释文本。"
+robust_candidates <- if (!is.null(condition_summary) && "robust_flag" %in% names(condition_summary)) {
+  condition_summary[condition_summary$robust_flag %in% c(TRUE, "TRUE"), , drop = FALSE]
+} else {
+  data.frame()
+}
+```
+
+生成时间：`r params$generated_at`
+
+输入数据：`r params$data`
+
+响应变量：`r params$response`
+
+## 1. 研究目的
+
+本报告用于整理稳健性研究结果，目标是判断已推荐工艺条件附近的小范围参数波动和噪声条件是否会导致 `r params$response` 的均值或波动不可接受。
+
+## 2. DOE 设计类型
+
+本报告对应稳健性研究。该类设计不以寻找最高均值为唯一目标，而是同时评估响应均值、标准差、CV、噪声敏感性和可控因素扰动影响。
+
+## 3. 数据结构
+
+```{r data-structure}
+data.frame(
+  column = names(raw_data),
+  class = vapply(raw_data, function(x) class(x)[1], character(1)),
+  missing = vapply(raw_data, function(x) sum(is.na(x)), integer(1))
+) |>
+  knitr::kable(caption = "输入数据列结构")
+```
+
+## 4. 模型公式
+
+```{r model-formula}
+cat("response_value ~ temperature_shift * pH_shift + noise_condition")
+```
+
+均值模型用于判断扰动和噪声是否系统性改变响应；CV 汇总用于判断响应波动是否可接受。
+
+## 5. ANOVA 或回归结果
+
+```{r condition-summary}
+show_table(condition_summary, "条件均值、标准差和 CV")
+```
+
+```{r noise-summary}
+show_table(noise_summary, "噪声条件汇总")
+```
+
+```{r mean-anova}
+show_table(mean_anova, "均值模型 ANOVA")
+```
+
+```{r mean-coef}
+show_table(mean_coef, "均值模型系数")
+```
+
+```{r cv-coef}
+show_table(cv_coef, "CV 模型系数")
+```
+
+## 6. 关键图形
+
+### 均值-CV 稳健性判断图
+
+```{r mean-cv-plot, fig.cap="均值-CV 稳健性判断图"}
+show_image("_mean_cv_plot.png", "均值-CV 稳健性判断图")
+```
+
+### 噪声条件箱线图
+
+```{r noise-boxplot, fig.cap="噪声条件箱线图"}
+show_image("_noise_boxplot.png", "噪声条件箱线图")
+```
+
+## 7. 统计解释
+
+```{r statistical-interpretation}
+if (nrow(robust_candidates) > 0) {
+  cat("当前阈值下存在稳健候选条件，数量为：", nrow(robust_candidates), "。")
+} else {
+  cat("当前阈值下未发现同时满足均值和 CV 要求的稳健候选条件。")
+}
+```
+
+稳健性判断不能只看平均响应。若平均响应高但 CV 偏大，说明该条件对扰动或噪声敏感，进入放大或转移时风险较高。
+
+## 8. 研发结论
+
+```{r robust-candidates}
+if (nrow(robust_candidates) > 0) {
+  knitr::kable(robust_candidates, caption = "稳健候选条件")
+} else {
+  cat("建议收窄工艺控制范围、重新评估噪声来源，或回到响应面优化阶段调整推荐条件。")
+}
+```
+
+## 9. 确认实验建议
+
+建议在稳健候选条件下开展跨批次、跨设备或跨操作者确认实验，并持续报告均值、标准差、CV 和超规格风险。
+
+## 10. 脚本解释提示
+
+```{r interpretation-text}
+cat(paste(interpretation_text, collapse = "\n"))
+```
+

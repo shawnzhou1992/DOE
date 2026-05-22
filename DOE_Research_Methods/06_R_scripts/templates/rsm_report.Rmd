@@ -1,0 +1,165 @@
+---
+title: "DOE 响应面优化自动分析报告"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
+    df_print: paged
+  word_document:
+    toc: true
+params:
+  data: ""
+  response: "response"
+  analysis_dir: ""
+  prefix: "rsm_auto"
+  generated_at: ""
+  script_output: ""
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+
+analysis_file <- function(suffix) file.path(params$analysis_dir, paste0(params$prefix, suffix))
+read_optional <- function(suffix) {
+  path <- analysis_file(suffix)
+  if (!file.exists(path)) return(NULL)
+  read.csv(path, check.names = FALSE)
+}
+show_table <- function(dat, caption) {
+  if (is.null(dat)) {
+    cat("未找到对应输出表格。")
+  } else {
+    knitr::kable(dat, caption = caption)
+  }
+}
+show_image <- function(suffix, caption) {
+  path <- analysis_file(suffix)
+  if (file.exists(path)) {
+    knitr::include_graphics(path)
+  } else {
+    cat(paste0("未找到图形文件：", basename(path)))
+  }
+}
+
+raw_data <- read.csv(params$data, check.names = FALSE)
+anova_table <- read_optional("_anova.csv")
+coef_table <- read_optional("_coefficients.csv")
+fit_metrics <- read_optional("_model_fit_metrics.csv")
+lof_table <- read_optional("_lack_of_fit_test.csv")
+best_condition <- read_optional("_predicted_best_condition.csv")
+interpretation_path <- analysis_file("_interpretation.txt")
+interpretation_text <- if (file.exists(interpretation_path)) readLines(interpretation_path, warn = FALSE) else "未找到解释文本。"
+sig_terms <- if (!is.null(coef_table) && "p.value" %in% names(coef_table)) {
+  coef_table[!is.na(coef_table$p.value) & coef_table$p.value < 0.05, , drop = FALSE]
+} else {
+  data.frame()
+}
+lof_p <- if (!is.null(lof_table) && "p_value" %in% names(lof_table)) lof_table$p_value[lof_table$source == "Lack_of_fit"][1] else NA_real_
+```
+
+生成时间：`r params$generated_at`
+
+输入数据：`r params$data`
+
+响应变量：`r params$response`
+
+## 1. 研究目的
+
+本报告用于整理响应面优化的统计分析结果，目标是在已筛选出的关键连续因素范围内建立二次模型，寻找 `r params$response` 的优选区域，并判断该模型是否足以支持确认实验。
+
+## 2. DOE 设计类型
+
+本报告对应响应面法，可以承接 CCD 或 Box-Behnken 等设计。该类设计用于估计一次项、二次项和交互项，重点不是“哪个单因素最好”，而是判断多因素组合下的响应曲面。
+
+## 3. 数据结构
+
+```{r data-structure}
+data.frame(
+  column = names(raw_data),
+  class = vapply(raw_data, function(x) class(x)[1], character(1)),
+  missing = vapply(raw_data, function(x) sum(is.na(x)), integer(1))
+) |>
+  knitr::kable(caption = "输入数据列结构")
+```
+
+## 4. 模型公式
+
+```{r model-formula}
+cat("response_value ~ SO(x1, x2, x3)")
+```
+
+其中一次项反映因素方向，交互项反映两个因素组合是否改变响应趋势，二次项反映曲率和最优区域。
+
+## 5. ANOVA 或回归结果
+
+```{r anova-table}
+show_table(anova_table, "响应面模型 ANOVA 表")
+```
+
+```{r coef-table}
+show_table(coef_table, "二次响应面模型系数")
+```
+
+```{r fit-table}
+show_table(fit_metrics, "模型拟合指标")
+```
+
+```{r lof-table}
+show_table(lof_table, "失拟检验")
+```
+
+## 6. 关键图形
+
+### 残差诊断图
+
+```{r residual-plot, fig.cap="残差诊断图"}
+show_image("_residual_diagnostics.png", "残差诊断图")
+```
+
+### 等高线图
+
+```{r contour-plot, fig.cap="响应面等高线图"}
+show_image("_contour_x1_x2.png", "等高线图")
+```
+
+### 3D 响应面图
+
+```{r surface-plot, fig.cap="3D 响应面图"}
+show_image("_3d_surface_x1_x2.png", "3D 响应面图")
+```
+
+## 7. 统计解释
+
+```{r statistical-interpretation}
+if (nrow(sig_terms) > 0) {
+  cat("按 p < 0.05 判断，模型中显著项包括：", paste(sig_terms$term, collapse = "、"), "。\n")
+} else {
+  cat("按 p < 0.05 未识别出显著模型项，应结合效应量、曲率图和预测表现综合判断。\n")
+}
+if (!is.na(lof_p)) {
+  if (lof_p >= 0.05) {
+    cat("失拟检验不显著，说明当前二次模型未表现出明显系统性失拟。")
+  } else {
+    cat("失拟检验显著，说明当前模型可能无法充分描述响应面，应补充模型项、检查异常值或扩展设计。")
+  }
+}
+```
+
+## 8. 研发结论
+
+```{r best-condition}
+show_table(best_condition, "预测最优编码条件")
+```
+
+若模型拟合指标、失拟检验和残差诊断均可接受，预测最优条件可以作为确认实验候选点。若最优点靠近设计边界，应避免直接外推，并考虑扩展设计空间。
+
+## 9. 确认实验建议
+
+建议在预测最优点和邻近点设置重复确认实验，比较预测值与实测均值，并报告确认实验的偏差、置信区间和是否满足研发规格。
+
+## 10. 脚本解释提示
+
+```{r interpretation-text}
+cat(paste(interpretation_text, collapse = "\n"))
+```
+
